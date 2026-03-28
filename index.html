@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+
+<html>
+<head>
+  <meta http-equiv="CONTENT-TYPE" content="text/html; charset=UTF-8">
+  <link rel="stylesheet" href="styles/style.css"/>
+  <title>Welcome</title>
+</head>
+<body>
+  <h2 style="text-align: center;">
+    Welcome
+  </h2>
+  This is an example web page.<br>
+  The page is written in html, to see its markup and edit it click the edit button at the top of the screen.<br>
+  You can open html, css and javascript files using the file manager.<br>
+  To create new files use the menu at the top left of the screen.
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>BurkiChess v41 - God-Mode</title>
+    <style>
+        :root { --sq-size: 12vw; }
+        body { margin:0; background:#050505; color:white; font-family: sans-serif; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:100vh; overflow:hidden; touch-action: none; }
+        #board-container { position:relative; border:4px solid #FFD700; box-shadow: 0 0 30px rgba(255, 215, 0, 0.2); }
+        #board { display:grid; grid-template-columns:repeat(8, var(--sq-size)); grid-template-rows:repeat(8, var(--sq-size)); }
+        .square { width:var(--sq-size); height:var(--sq-size); position: relative; }
+        .move-dot { position: absolute; width: 3.5vw; height: 3.5vw; background: rgba(0, 255, 0, 0.5); border-radius: 50%; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none; border: 1.5px solid #fff; }
+        .piece { 
+            position: absolute; width: var(--sq-size); height: var(--sq-size); 
+            display: flex; align-items:center; justify-content:center; font-size:10vw; 
+            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1); 
+            z-index: 10; pointer-events: none; user-select: none;
+        }
+        .check-alert { color: #ff0000 !important; filter: drop-shadow(0 0 10px red); animation: preciseShake 0.1s infinite; }
+        @keyframes preciseShake {
+            0% { transform: translate3d(calc(var(--x) - 5px), var(--y), 0); }
+            100% { transform: translate3d(calc(var(--x) + 5px), var(--y), 0); }
+        }
+        .menu-btn { width:240px; padding:15px; margin-bottom:10px; background:#111; color:#FFD700; border:2px solid #FFD700; border-radius:8px; font-weight:bold; cursor:pointer; }
+        #status-bar { margin-bottom:10px; padding:10px; background:#111; width:95vw; border-radius:8px; display:flex; justify-content:space-between; border-bottom:3px solid #FFD700; box-sizing: border-box; }
+        #overlay { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.95); display:none; flex-direction:column; align-items:center; justify-content:center; z-index:2000; }
+    </style>
+</head>
+<body>
+
+    <div id="main-menu">
+        <h1 style="color:#FFD700; text-align:center; font-size:2.5rem; margin-bottom:5px;">BurkiChess</h1>
+        <p style="text-align:center; color:#888; margin-top:0;">v41 GOD-MODE ENGINE</p>
+        <button class="menu-btn" onclick="startMatch('pvp')">1VS1 OYNA</button>
+        <button class="menu-btn" onclick="showBots()">BOTLARI SEÇ (BUFFED)</button>
+    </div>
+
+    <div id="bot-menu" style="display:none; flex-direction:column; align-items:center;">
+        <h2 style="color:#FFD700;">TANRISAL BOTLAR</h2>
+        <div id="bot-list" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;"></div>
+    </div>
+
+    <div id="game-screen" style="display:none; flex-direction:column; align-items:center;">
+        <div id="status-bar"><span id="turn-txt">SIRA: BEYAZ</span><span id="opp-info">🤖 BOT</span></div>
+        <div id="board-container">
+            <div id="board"></div>
+            <div id="pieces-layer" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;"></div>
+        </div>
+    </div>
+
+    <div id="overlay">
+        <h1 id="win-title" style="color:#ff4444; font-size:3rem;">ŞAH-MAT!</h1>
+        <p id="winner-text" style="color:#eee; font-size:1.5rem;"></p>
+        <button class="menu-btn" onclick="location.reload()">YENİDEN DENE</button>
+    </div>
+
+    <script>
+        const bots = [{n:'Kaan Alp',e:800},{n:'Ömür',e:1200},{n:'Tarık',e:1600},{n:'Burak',e:2000},{n:'Mahir',e:2300},{n:'Aras',e:2500},{n:'Ahmet Eymen',e:2800},{n:'Abdullah',e:3000},{n:'Ufuk',e:3500}];
+        let turn = 'white', selected = null, isOver = false, isMoving = false, gameMode = 'pvp', currentBotElo = 0;
+        let board = [
+            ['♜','♞','♝','♛','♚','♝','♞','♜'],['♟','♟','♟','♟','♟','♟','♟','♟'],
+            ['','','','','','','',''],['','','','','','','',''],
+            ['','','','','','','',''],['','','','','','','',''],
+            ['♙','♙','♙','♙','♙','♙','♙','♙'],['♖','♘','♗','♕','♔','♗','♘','♖']
+        ];
+        const wP=['♖','♘','♗','♕','♔','♙'], bP=['♜','♞','♝','♛','♚','♟'];
+        const values = {'♙':100,'♟':-100,'♘':320,'♞':-320,'♗':330,'♝':-330,'♖':500,'♜':-500,'♕':900,'♛':-900,'♔':20000,'♚':-20000};
+
+        function showBots() {
+            document.getElementById('main-menu').style.display='none';
+            document.getElementById('bot-menu').style.display='flex';
+            const list = document.getElementById('bot-list'); list.innerHTML = '';
+            bots.forEach(b => {
+                const btn = document.createElement('button'); btn.className = 'menu-btn'; btn.style="width:140px; font-size:0.8rem; border-color:#ff4444;";
+                btn.innerHTML = `${b.n}<br>${b.e} ELO`;
+                btn.onclick = () => { currentBotElo=b.e; startMatch('bot'); document.getElementById('opp-info').innerText=b.n; };
+                list.appendChild(btn);
+            });
+        }
+
+        function startMatch(mode) {
+            gameMode = mode; document.getElementById('main-menu').style.display='none';
+            document.getElementById('bot-menu').style.display='none';
+            document.getElementById('game-screen').style.display='flex';
+            initBoard(); render();
+        }
+
+        function initBoard() {
+            const b = document.getElementById('board'); b.innerHTML='';
+            for(let r=0; r<8; r++) for(let c=0; c<8; c++) {
+                const s = document.createElement('div'); s.className='square';
+                s.style.background = (r+c)%2===0 ? '#eeeed2' : '#779556';
+                s.onclick = () => handleSquare(r,c);
+                b.appendChild(s);
+            }
+        }
+
+        function render() {
+            const layer = document.getElementById('pieces-layer'); layer.innerHTML='';
+            document.querySelectorAll('.move-dot').forEach(d => d.remove());
+            const isWCheck = isUnderAttack('white', board), isBCheck = isUnderAttack('black', board);
+
+            for(let r=0; r<8; r++) for(let c=0; c<8; c++) {
+                if(board[r][c]!=='') {
+                    const p = document.createElement('div'); p.className='piece'; p.innerText = board[r][c];
+                    p.style.color = wP.includes(board[r][c])?"#fff":"#000";
+                    const x = c * 12; const y = r * 12;
+                    p.style.setProperty('--x', x+'vw'); p.style.setProperty('--y', y+'vw');
+                    p.style.transform = `translate3d(${x}vw, ${y}vw, 0)`;
+                    if((board[r][c]==='♔' && isWCheck) || (board[r][c]==='♚' && isBCheck)) p.classList.add('check-alert');
+                    if(selected && selected.r===r && selected.c===c) p.style.background="rgba(255,255,0,0.3)";
+                    layer.appendChild(p);
+                }
+            }
+            if(selected) showLegalDots(selected.r, selected.c);
+        }
+
+        function showLegalDots(r, c) {
+            for(let tr=0; tr<8; tr++) for(let tc=0; tc<8; tc++) {
+                if(isLegalMove(r, c, tr, tc)) {
+                    const dot = document.createElement('div'); dot.className = 'move-dot';
+                    document.getElementById('board').children[tr*8+tc].appendChild(dot);
+                }
+            }
+        }
+
+        function isLegalMove(fR, fC, tR, tC) {
+            if(!canMove(fR, fC, tR, tC, board)) return false;
+            let tmp = board.map(row=>[...row]); tmp[tR][tC]=board[fR][fC]; tmp[fR][fC]='';
+            return !isUnderAttack(turn, tmp);
+        }
+
+        function handleSquare(r,c) {
+            if(isOver || isMoving) return;
+            const team = turn==='white'?wP:bP;
+            if(selected) {
+                if(team.includes(board[r][c])) { selected={r,c}; render(); return; }
+                if(isLegalMove(selected.r, selected.c, r, c)) executeMove(selected.r, selected.c, r, c);
+                else { selected = null; render(); }
+            } else if(team.includes(board[r][c])) { selected = {r,c}; render(); }
+        }
+
+        function executeMove(fR, fC, tR, tC) {
+            isMoving = true;
+            board[tR][tC] = board[fR][fC]; board[fR][fC] = '';
+            if(board[tR][tC]==='♙' && tR===0) board[tR][tC]='♕';
+            if(board[tR][tC]==='♟' && tR===7) board[tR][tC]='♛';
+            
+            setTimeout(() => {
+                selected = null; turn = turn==='white'?'black':'white';
+                document.getElementById('turn-txt').innerText = "SIRA: " + turn.toUpperCase();
+                isMoving = false; render();
+                if(checkGameOver(turn)) return;
+                if(gameMode==='bot' && turn==='black') setTimeout(godEngine, 300);
+            }, 150);
+        }
+
+        function canMove(fR, fC, tR, tC, b) {
+            const p=b[fR][fC], target=b[tR][tC], dr=Math.abs(tR-fR), dc=Math.abs(tC-fC), isW=wP.includes(p);
+            if(fR===tR && fC===tC) return false;
+            if(target !== '' && (isW ? wP : bP).includes(target)) return false;
+            if(p==='♙'||p==='♟') {
+                const dir=isW?-1:1;
+                if(fC===tC && target==='') {
+                    if(tR-fR===dir) return true;
+                    if(fR===(isW?6:1) && tR-fR===2*dir && b[fR+dir][fC]==='') return true;
+                }
+                return (dc===1 && tR-fR===dir && (isW?bP:wP).includes(target));
+            }
+            if(p==='♖'||p==='♜') return (fR===tR||fC===tC) && isPathClear(fR,fC,tR,tC,b);
+            if(p==='♗'||p==='♝') return (dr===dc) && isPathClear(fR,fC,tR,tC,b);
+            if(p==='♕'||p==='♛') return (fR===tR||fC===tC||dr===dc) && isPathClear(fR,fC,tR,tC,b);
+            if(p==='♘'||p==='♞') return (dr===2&&dc===1)||(dr===1&&dc===2);
+            if(p==='♔'||p==='♚') return dr<=1 && dc<=1;
+            return false;
+        }
+
+        function isPathClear(fR,fC,tR,tC,b) {
+            const rS=tR>fR?1:(tR<fR?-1:0), cS=tC>fC?1:(tC<fC?-1:0);
+            let r=fR+rS, c=fC+cS;
+            while(r!==tR || c!==tC) { if(b[r][c]!=='') return false; r+=rS; c+=cS; }
+            return true;
+        }
+
+        function isUnderAttack(t, b) {
+            let kPos = null; const e = t==='white'?bP:wP; const kC = t==='white'?'♔':'♚';
+            for(let r=0; r<8; r++) for(let c=0; c<8; c++) if(b[r][c]===kC) kPos={r,c};
+            if(!kPos) return false;
+            for(let r=0; r<8; r++) for(let c=0; c<8; c++) {
+                if(e.includes(b[r][c])) {
+                    const p = b[r][c];
+                    if(p==='♙'||p==='♟') { if(Math.abs(c-kPos.c)===1 && kPos.r-r===(p==='♙'?-1:1)) return true; }
+                    else if(canMove(r, c, kPos.r, kPos.c, b)) return true;
+                }
+            }
+            return false;
+        }
+
+        function checkGameOver(t) {
+            const team=t==='white'?wP:bP;
+            for(let r=0; r<8; r++) for(let c=0; c<8; c++) if(team.includes(board[r][c])) {
+                for(let tr=0; tr<8; tr++) for(let tc=0; tc<8; tc++) if(isLegalMove(r,c,tr,tc)) return false;
+            }
+            isOver=true;
+            const check = isUnderAttack(t, board);
+            document.getElementById('win-title').innerText = check ? "ŞAH-MAT!" : "PAT!";
+            document.getElementById('winner-text').innerText = check ? (turn==='white'?"SİYAH":"BEYAZ") + " KAZANDI!" : "BERABERE!";
+            document.getElementById('overlay').style.display='flex';
+            return true;
+        }
+
+        // 1000 KAT BUFFED ENGINE
+        function godEngine() {
+            let moves = [];
+            for(let r=0;r<8;r++) for(let c=0;c<8;c++) if(bP.includes(board[r][c])) {
+                for(let tr=0;tr<8;tr++) for(let tc=0;tc<8;tc++) {
+                    if(isLegalMove(r,c,tr,tc)) {
+                        let tmp = board.map(row=>[...row]); tmp[tr][tc]=board[r][c]; tmp[r][c]='';
+                        let score = evaluatePosition(tmp);
+                        moves.push({f:r, fc:c, t:tr, tc:tc, s:score});
+                    }
+                }
+            }
+            if(moves.length > 0) {
+                // Skoru en düşük olan (Siyah için en iyi) hamleyi seç
+                moves.sort((a,b)=>a.s - b.s);
+                // Tanrı modu: Hata yapma olasılığı neredeyse 0
+                executeMove(moves[0].f, moves[0].fc, moves[0].t, moves[0].tc);
+            }
+        }
+
+        function evaluatePosition(b) {
+            let total = 0;
+            for(let r=0; r<8; r++) for(let c=0; c<8; c++) {
+                const p = b[r][c];
+                if(p === '') continue;
+                total += values[p];
+                // Pozisyonel Buff: Merkezi tutmak ve şahı korumak
+                if(r >= 3 && r <= 4 && c >= 3 && c <= 4) total += (bP.includes(p) ? -30 : 30);
+                if(p === '♚' && r === 0) total -= 20; // Siyah şahın güvenliği
+            }
+            return total;
+        }
+    </script>
+</body>
+</html>
+
